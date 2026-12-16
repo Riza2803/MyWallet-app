@@ -39,3 +39,13 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Permanent Skills
+
+These skills apply permanently across this project via `always_on` rules in `.agents/rules/`:
+
+- `caveman` (`.agents/rules/caveman.md`): terse response style while keeping technical facts verbatim.
+- `humanizer` (`.agents/rules/humanizer.md`): remove AI writing patterns and verify facts in prose and docs.
+- `antislop-copywriting` (`.agents/rules/antislop-copywriting.md`): enforce `antislop` and `antislop-copywriting` rules on UI copy, labels, CTAs, and prose.
+- `frontend-ui-engineering` (`.agents/rules/frontend-ui-engineering.md`): React Native/Expo UI architecture, state management, accessibility, and token adherence (`src/theme/tokens.ts`, `design.md`).
+- `ui-ux-pro-max` (`.agents/rules/ui-ux-pro-max.md`): mobile UI/UX design intelligence (`--stack react-native`) and `references/pro-rules.md` pre-delivery checklist.

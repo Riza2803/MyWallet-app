@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyWallet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_bg_dark</item>
+    </style>
+    <color name="splash_bg_dark">#FF07080C</color>
+</resources>
