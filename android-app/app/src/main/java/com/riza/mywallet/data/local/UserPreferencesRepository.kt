@@ -9,9 +9,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.riza.mywallet.data.model.FinanceScope
+import com.riza.mywallet.data.model.FinanceWorkspace
+import com.riza.mywallet.data.model.WalletCategoryType
 import com.riza.mywallet.domain.parser.TargetFinanceApps
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "mywallet_prefs")
 
@@ -25,6 +29,22 @@ class UserPreferencesRepository(private val context: Context) {
         val PROFILE_NAME = stringPreferencesKey("profile_name")
         val PROFILE_COLOR_HEX = stringPreferencesKey("profile_color_hex")
         val PROFILE_IMAGE_PATH = stringPreferencesKey("profile_image_path")
+        val FINANCE_WORKSPACES = stringPreferencesKey("finance_workspaces")
+        val WALLET_TYPES = stringPreferencesKey("wallet_types")
+    }
+
+    companion object {
+        val DEFAULT_WORKSPACES = listOf(
+            FinanceWorkspace("PERSONAL", "Personal"),
+            FinanceWorkspace("RZ_GROUP", "RZ Group"),
+        )
+        val DEFAULT_WALLET_TYPES = listOf(
+            WalletCategoryType("CASH", "Cash"),
+            WalletCategoryType("BANK", "Bank"),
+            WalletCategoryType("E_WALLET", "E-Wallet"),
+            WalletCategoryType("SAVINGS", "Tabungan"),
+            WalletCategoryType("BUSINESS_CAPITAL", "Modal Bisnis"),
+        )
     }
 
     val followSystemTheme: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -36,8 +56,27 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val activeScopeFilter: Flow<FinanceScope?> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ACTIVE_SCOPE_FILTER]?.let { raw ->
-            runCatching { FinanceScope.valueOf(raw) }.getOrNull()
+        prefs[Keys.ACTIVE_SCOPE_FILTER]?.takeIf { it.isNotBlank() }?.let { FinanceScope(it) }
+    }
+
+    val workspaces: Flow<List<FinanceWorkspace>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.FINANCE_WORKSPACES]
+        if (raw.isNullOrBlank()) {
+            DEFAULT_WORKSPACES
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val id = obj.optString("id").trim()
+                        val name = obj.optString("name").trim()
+                        if (id.isNotBlank() && name.isNotBlank()) {
+                            add(FinanceWorkspace(id, name))
+                        }
+                    }
+                }.ifEmpty { DEFAULT_WORKSPACES }
+            }.getOrDefault(DEFAULT_WORKSPACES)
         }
     }
 
@@ -55,6 +94,27 @@ class UserPreferencesRepository(private val context: Context) {
 
     val profileImagePath: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.PROFILE_IMAGE_PATH] ?: ""
+    }
+
+    val walletTypes: Flow<List<WalletCategoryType>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.WALLET_TYPES]
+        if (raw.isNullOrBlank()) {
+            DEFAULT_WALLET_TYPES
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val id = obj.optString("id").trim()
+                        val name = obj.optString("name").trim()
+                        if (id.isNotBlank() && name.isNotBlank()) {
+                            add(WalletCategoryType(id, name))
+                        }
+                    }
+                }.ifEmpty { DEFAULT_WALLET_TYPES }
+            }.getOrDefault(DEFAULT_WALLET_TYPES)
+        }
     }
 
     suspend fun setThemePreference(followSystem: Boolean, darkMode: Boolean) {
@@ -90,6 +150,36 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setProfileImagePath(path: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.PROFILE_IMAGE_PATH] = path
+        }
+    }
+
+    suspend fun saveWorkspaces(list: List<FinanceWorkspace>) {
+        val arr = JSONArray()
+        list.forEach { w ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", w.id)
+                    put("name", w.name)
+                },
+            )
+        }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FINANCE_WORKSPACES] = arr.toString()
+        }
+    }
+
+    suspend fun saveWalletTypes(list: List<WalletCategoryType>) {
+        val arr = JSONArray()
+        list.forEach { wt ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", wt.id)
+                    put("name", wt.name)
+                },
+            )
+        }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WALLET_TYPES] = arr.toString()
         }
     }
 }

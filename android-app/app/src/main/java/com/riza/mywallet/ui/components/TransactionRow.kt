@@ -47,6 +47,7 @@ fun TransactionRow(
     categoryName: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    workspaceNames: Map<String, String> = emptyMap(),
 ) {
     val palette = LocalMyWalletPalette.current
     val (icon, tint, bg) = when (transaction.type) {
@@ -63,7 +64,8 @@ fun TransactionRow(
         else -> "Transaksi"
     }
 
-    val scopeLabel = if (transaction.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal"
+    val scopeLabel = workspaceNames[transaction.scope.id]
+        ?: if (transaction.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal"
     val subLabel = buildString {
         append(walletName)
         if (transaction.type == TransactionType.TRANSFER && destinationWalletName != null) {

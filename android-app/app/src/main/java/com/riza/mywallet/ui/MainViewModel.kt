@@ -16,8 +16,10 @@ import com.riza.mywallet.data.local.entity.TransactionEntity
 import com.riza.mywallet.data.local.entity.WalletEntity
 import com.riza.mywallet.data.model.ConfirmationStatus
 import com.riza.mywallet.data.model.FinanceScope
+import com.riza.mywallet.data.model.FinanceWorkspace
 import com.riza.mywallet.data.model.TransactionSource
 import com.riza.mywallet.data.model.TransactionType
+import com.riza.mywallet.data.model.WalletCategoryType
 import com.riza.mywallet.data.model.WalletType
 import com.riza.mywallet.domain.parser.ParsedVoiceTransaction
 import com.riza.mywallet.domain.parser.TargetFinanceApps
@@ -55,7 +57,26 @@ data class MainUiState(
     val profileName: String = "Riza",
     val profileColorHex: String = "#0A84FF",
     val profileImagePath: String = "",
+    val workspaces: List<FinanceWorkspace> = listOf(
+        FinanceWorkspace("PERSONAL", "Personal"),
+        FinanceWorkspace("RZ_GROUP", "RZ Group"),
+    ),
+    val walletTypes: List<WalletCategoryType> = listOf(
+        WalletCategoryType("CASH", "Cash"),
+        WalletCategoryType("BANK", "Bank"),
+        WalletCategoryType("E_WALLET", "E-Wallet"),
+        WalletCategoryType("SAVINGS", "Tabungan"),
+        WalletCategoryType("BUSINESS_CAPITAL", "Modal Bisnis"),
+    ),
     val errorMessage: String? = null,
+)
+
+private data class ProfileBundle(
+    val name: String,
+    val colorHex: String,
+    val imagePath: String,
+    val workspaces: List<FinanceWorkspace>,
+    val walletTypes: List<WalletCategoryType>,
 )
 
 private data class Quintuple<A, B, C, D, E>(
@@ -99,7 +120,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsRepo.profileName,
         prefsRepo.profileColorHex,
         prefsRepo.profileImagePath,
-    ) { name, color, path -> Triple(name, color, path) }
+        prefsRepo.workspaces,
+        prefsRepo.walletTypes,
+    ) { name, color, path, spaces, types -> ProfileBundle(name, color, path, spaces, types) }
 
     private val themeFlow = combine(
         prefsRepo.followSystemTheme,
@@ -151,15 +174,98 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             categoryFilterId = filters.categoryFilterId,
             followSystemTheme = followSystem,
             darkMode = dark,
-            profileName = profile.first,
-            profileColorHex = profile.second,
-            profileImagePath = profile.third,
+            profileName = profile.name,
+            profileColorHex = profile.colorHex,
+            profileImagePath = profile.imagePath,
+            workspaces = profile.workspaces,
+            walletTypes = profile.walletTypes,
             errorMessage = err,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     fun setScopeFilter(scope: FinanceScope?) {
         viewModelScope.launch { prefsRepo.setActiveScopeFilter(scope) }
+    }
+
+    fun addWorkspace(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val current = uiState.value.workspaces
+            val newId = "SPACE_${System.currentTimeMillis()}"
+            prefsRepo.saveWorkspaces(current + FinanceWorkspace(newId, trimmed))
+        }
+    }
+
+    fun renameWorkspace(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val updated = uiState.value.workspaces.map { w ->
+                if (w.id == id) w.copy(name = trimmed) else w
+            }
+            prefsRepo.saveWorkspaces(updated)
+        }
+    }
+
+    fun deleteWorkspace(id: String) {
+        viewModelScope.launch {
+            val current = uiState.value.workspaces
+            if (current.size <= 1) {
+                errorMessage.value = "Minimal harus ada 1 ruang keuangan"
+                return@launch
+            }
+            val remaining = current.filterNot { it.id == id }
+            val fallback = remaining.firstOrNull() ?: return@launch
+            runCatching {
+                walletRepo.reassignScope(FinanceScope(id), fallback.toScope())
+                if (uiState.value.scopeFilter?.id == id) {
+                    prefsRepo.setActiveScopeFilter(null)
+                }
+                prefsRepo.saveWorkspaces(remaining)
+            }.onFailure {
+                errorMessage.value = it.message ?: "Gagal menghapus ruang keuangan"
+            }
+        }
+    }
+
+    fun addWalletType(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val current = uiState.value.walletTypes
+            val newId = "WTYPE_${System.currentTimeMillis()}"
+            prefsRepo.saveWalletTypes(current + WalletCategoryType(newId, trimmed))
+        }
+    }
+
+    fun renameWalletType(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val updated = uiState.value.walletTypes.map { wt ->
+                if (wt.id == id) wt.copy(name = trimmed) else wt
+            }
+            prefsRepo.saveWalletTypes(updated)
+        }
+    }
+
+    fun deleteWalletType(id: String) {
+        viewModelScope.launch {
+            val current = uiState.value.walletTypes
+            if (current.size <= 1) {
+                errorMessage.value = "Minimal harus ada 1 tipe wallet"
+                return@launch
+            }
+            val remaining = current.filterNot { it.id == id }
+            val fallback = remaining.firstOrNull() ?: return@launch
+            runCatching {
+                walletRepo.reassignWalletType(WalletType(id), fallback.toWalletType())
+                prefsRepo.saveWalletTypes(remaining)
+            }.onFailure {
+                errorMessage.value = it.message ?: "Gagal menghapus tipe wallet"
+            }
+        }
     }
 
     fun setPeriodMode(mode: PeriodMode) {

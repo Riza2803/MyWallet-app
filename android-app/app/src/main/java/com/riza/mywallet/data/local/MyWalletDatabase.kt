@@ -25,11 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class Converters {
-    @TypeConverter fun fromFinanceScope(v: FinanceScope): String = v.name
-    @TypeConverter fun toFinanceScope(v: String): FinanceScope = FinanceScope.valueOf(v)
+    @TypeConverter fun fromFinanceScope(v: FinanceScope): String = v.id
+    @TypeConverter fun toFinanceScope(v: String): FinanceScope = FinanceScope(v)
 
-    @TypeConverter fun fromWalletType(v: WalletType): String = v.name
-    @TypeConverter fun toWalletType(v: String): WalletType = WalletType.valueOf(v)
+    @TypeConverter fun fromWalletType(v: WalletType): String = v.id
+    @TypeConverter fun toWalletType(v: String): WalletType = WalletType(v)
 
     @TypeConverter fun fromTransactionType(v: TransactionType): String = v.name
     @TypeConverter fun toTransactionType(v: String): TransactionType = TransactionType.valueOf(v)

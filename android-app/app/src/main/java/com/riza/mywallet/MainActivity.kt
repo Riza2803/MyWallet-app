@@ -256,6 +256,9 @@ private fun MyWalletAppScaffold(
                     MainTab.HOME -> HomeScreen(
                         state = state,
                         onScopeChange = viewModel::setScopeFilter,
+                        onAddWorkspace = viewModel::addWorkspace,
+                        onRenameWorkspace = viewModel::renameWorkspace,
+                        onDeleteWorkspace = viewModel::deleteWorkspace,
                         onPrevPeriod = { viewModel.shiftPeriod(-1) },
                         onNextPeriod = { viewModel.shiftPeriod(1) },
                         onTransactionClick = openEditTx,
@@ -288,6 +291,12 @@ private fun MyWalletAppScaffold(
                         state = state,
                         onSaveWallet = viewModel::saveWallet,
                         onRemoveWallet = viewModel::removeWallet,
+                        onAddWorkspace = viewModel::addWorkspace,
+                        onRenameWorkspace = viewModel::renameWorkspace,
+                        onDeleteWorkspace = viewModel::deleteWorkspace,
+                        onAddWalletType = viewModel::addWalletType,
+                        onRenameWalletType = viewModel::renameWalletType,
+                        onDeleteWalletType = viewModel::deleteWalletType,
                         modifier = contentModifier,
                     )
                 }
@@ -312,6 +321,7 @@ private fun MyWalletAppScaffold(
             voiceDraft = voiceDraft,
             wallets = state.wallets,
             categories = state.categories,
+            workspaceNames = state.workspaces.associate { it.id to it.name },
             onDismiss = {
                 showTxSheet = false
                 voiceDraft = null

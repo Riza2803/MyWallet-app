@@ -50,6 +50,7 @@ fun TransactionsScreen(
     val palette = LocalMyWalletPalette.current
     val walletNames = state.wallets.associate { it.id to it.name }
     val categoryNames = state.categories.associate { it.id to it.name }
+    val workspaceNames = state.workspaces.associate { it.id to it.name }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -214,6 +215,7 @@ fun TransactionsScreen(
                     categoryName = tx.categoryId?.let { categoryNames[it] },
                     onClick = { onTransactionClick(tx) },
                     modifier = Modifier.animateItem(),
+                    workspaceNames = workspaceNames,
                 )
             }
         }

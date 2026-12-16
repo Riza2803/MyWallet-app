@@ -11,6 +11,7 @@ import com.riza.mywallet.data.local.entity.TransactionEntity
 import com.riza.mywallet.data.local.entity.WalletEntity
 import com.riza.mywallet.data.model.FinanceScope
 import com.riza.mywallet.data.model.TransactionType
+import com.riza.mywallet.data.model.WalletType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -41,6 +42,12 @@ interface WalletDao {
 
     @Query("SELECT COALESCE(SUM(balance), 0) FROM wallets WHERE is_archived = 0 AND scope = :scope")
     fun observeTotalBalanceByScope(scope: FinanceScope): Flow<Long>
+
+    @Query("UPDATE wallets SET scope = :newScope WHERE scope = :oldScope")
+    suspend fun reassignScope(oldScope: FinanceScope, newScope: FinanceScope)
+
+    @Query("UPDATE wallets SET type = :newType WHERE type = :oldType")
+    suspend fun reassignType(oldType: WalletType, newType: WalletType)
 }
 
 @Dao
@@ -77,6 +84,9 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE category_id = :categoryId")
     suspend fun countByCategory(categoryId: String): Int
+
+    @Query("UPDATE transactions SET scope = :newScope WHERE scope = :oldScope")
+    suspend fun reassignScope(oldScope: FinanceScope, newScope: FinanceScope)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(transaction: TransactionEntity)

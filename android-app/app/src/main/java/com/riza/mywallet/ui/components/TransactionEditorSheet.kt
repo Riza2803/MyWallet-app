@@ -63,6 +63,7 @@ fun TransactionEditorSheet(
     voiceDraft: ParsedVoiceTransaction? = null,
     wallets: List<WalletEntity>,
     categories: List<CategoryEntity>,
+    workspaceNames: Map<String, String> = emptyMap(),
     onDismiss: () -> Unit,
     onSaveNew: (
         type: TransactionType,
@@ -196,7 +197,10 @@ fun TransactionEditorSheet(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val scopeTag = if (sourceWallet?.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal"
+                        val scopeTag = sourceWallet?.let { w ->
+                            workspaceNames[w.scope.id]
+                                ?: if (w.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal"
+                        } ?: "Personal"
                         Text(
                             text = "${sourceWallet?.name ?: "Wallet"} · $scopeTag",
                             style = MaterialTheme.typography.bodySmall,
