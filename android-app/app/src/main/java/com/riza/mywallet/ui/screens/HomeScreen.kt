@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,6 +120,7 @@ import androidx.compose.ui.unit.sp
 import com.riza.mywallet.data.local.entity.TransactionEntity
 import com.riza.mywallet.data.local.entity.WalletEntity
 import com.riza.mywallet.data.model.FinanceScope
+import com.riza.mywallet.data.model.FinanceWorkspace
 import com.riza.mywallet.data.model.TransactionType
 import com.riza.mywallet.data.model.WalletType
 import com.riza.mywallet.domain.parser.TargetFinanceApps
@@ -153,6 +156,9 @@ private fun rememberAnimatedAmount(target: Long): Long {
 fun HomeScreen(
     state: MainUiState,
     onScopeChange: (FinanceScope?) -> Unit,
+    onAddWorkspace: (String) -> Unit,
+    onRenameWorkspace: (id: String, newName: String) -> Unit,
+    onDeleteWorkspace: (id: String) -> Unit,
     onPrevPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit,
@@ -169,22 +175,17 @@ fun HomeScreen(
     val palette = LocalMyWalletPalette.current
     val walletNames = state.wallets.associate { it.id to it.name }
     val categoryNames = state.categories.associate { it.id to it.name }
-
-    val animPersonal = rememberAnimatedAmount(state.personalBalance)
-    val animBusiness = rememberAnimatedAmount(state.businessBalance)
-    val animExpense = rememberAnimatedAmount(state.periodExpense)
-    val animIncome = rememberAnimatedAmount(state.periodIncome)
+    val workspaceNames = state.workspaces.associate { it.id to it.name }
+    val walletTypeNames = state.walletTypes.associate { it.id to it.name }
 
     val filteredWallets = remember(state.wallets, state.scopeFilter) {
         if (state.scopeFilter == null) state.wallets
         else state.wallets.filter { it.scope == state.scopeFilter }
     }
 
-    val heroAmount = when (state.scopeFilter) {
-        FinanceScope.PERSONAL -> animPersonal
-        FinanceScope.RZ_GROUP -> animBusiness
-        null -> animPersonal + animBusiness
-    }
+    val heroAmount = rememberAnimatedAmount(filteredWallets.sumOf { it.balance })
+    val animExpense = rememberAnimatedAmount(state.periodExpense)
+    val animIncome = rememberAnimatedAmount(state.periodIncome)
 
     var showScopeMenu by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -326,7 +327,7 @@ fun HomeScreen(
                         )
                         if (state.scopeFilter != null) {
                             Text(
-                                text = if (state.scopeFilter == FinanceScope.PERSONAL) "Personal" else "RZ Group",
+                                text = workspaceNames[state.scopeFilter.id] ?: state.scopeFilter.id,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = AccentOcean,
@@ -349,6 +350,8 @@ fun HomeScreen(
                 periodExpense = animExpense,
                 wallets = filteredWallets,
                 scopeFilter = state.scopeFilter,
+                workspaceNames = workspaceNames,
+                walletTypeNames = walletTypeNames,
                 scrollParallax = scrollParallax,
                 onCardClick = onOpenWallets,
                 onAddCardClick = onOpenWallets,
@@ -547,8 +550,7 @@ fun HomeScreen(
         DashboardMenuSheet(
             selectedScope = state.scopeFilter,
             wallets = state.wallets,
-            personalBalance = state.personalBalance,
-            businessBalance = state.businessBalance,
+            workspaces = state.workspaces,
             followSystemTheme = state.followSystemTheme,
             darkMode = state.darkMode,
             enabledNotifPackages = state.enabledNotifPackages,
@@ -556,6 +558,9 @@ fun HomeScreen(
                 onScopeChange(it)
                 showScopeMenu = false
             },
+            onAddWorkspace = onAddWorkspace,
+            onRenameWorkspace = onRenameWorkspace,
+            onDeleteWorkspace = onDeleteWorkspace,
             onThemeChange = onThemeChange,
             onToggleNotifPackage = onToggleNotifPackage,
             onOpenProfile = {
@@ -590,12 +595,14 @@ fun HomeScreen(
 private fun DashboardMenuSheet(
     selectedScope: FinanceScope?,
     wallets: List<WalletEntity>,
-    personalBalance: Long,
-    businessBalance: Long,
+    workspaces: List<FinanceWorkspace>,
     followSystemTheme: Boolean,
     darkMode: Boolean,
     enabledNotifPackages: Set<String>,
     onSelectScope: (FinanceScope?) -> Unit,
+    onAddWorkspace: (String) -> Unit,
+    onRenameWorkspace: (id: String, newName: String) -> Unit,
+    onDeleteWorkspace: (id: String) -> Unit,
     onThemeChange: (followSystem: Boolean, darkMode: Boolean) -> Unit,
     onToggleNotifPackage: (String) -> Unit,
     onOpenProfile: () -> Unit,
@@ -612,6 +619,10 @@ private fun DashboardMenuSheet(
     val listenerName = ComponentName(context, MyWalletNotificationListener::class.java).flattenToString()
     val hasNotifPermission = enabledListeners.contains(listenerName)
 
+    var showWorkspaceDialog by remember { mutableStateOf(false) }
+    var editingWorkspace by remember { mutableStateOf<FinanceWorkspace?>(null) }
+    var workspaceNameInput by remember { mutableStateOf("") }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -626,26 +637,112 @@ private fun DashboardMenuSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Ruang Keuangan",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = palette.textMain,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Ruang Keuangan",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textMain,
+                )
+                TextButton(
+                    onClick = {
+                        editingWorkspace = null
+                        workspaceNameInput = ""
+                        showWorkspaceDialog = true
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tambah")
+                }
+            }
 
-            val options = listOf(
-                Triple(null, "Semua Ruang", Icons.Outlined.AccountBalanceWallet) to
-                    (wallets.size to (personalBalance + businessBalance)),
-                Triple(FinanceScope.PERSONAL, "Personal", Icons.Outlined.Person) to
-                    (wallets.count { it.scope == FinanceScope.PERSONAL } to personalBalance),
-                Triple(FinanceScope.RZ_GROUP, "RZ Group", Icons.Outlined.BusinessCenter) to
-                    (wallets.count { it.scope == FinanceScope.RZ_GROUP } to businessBalance),
-            )
+            // "Semua Ruang" card
+            val allActive = selectedScope == null
+            val totalAll = wallets.sumOf { it.balance }
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                shadowElevation = if (allActive) 6.dp else 2.dp,
+                containerColor = if (allActive) AccentOcean.copy(alpha = 0.14f) else palette.surfaceGlass,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onSelectScope(null) },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (allActive) AccentOcean else palette.surfaceSubtle),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = if (allActive) Color.White else palette.textMain,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Semua Ruang",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textMain,
+                            )
+                            Text(
+                                text = "${wallets.size} dompet · ${PeriodUtils.formatRupiah(totalAll)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted,
+                            )
+                        }
+                    }
 
-            options.forEach { (meta, stats) ->
-                val (scope, label, icon) = meta
-                val (count, total) = stats
-                val active = selectedScope == scope
+                    if (allActive) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(AccentOcean),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = "Aktif",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Dynamic user-managed workspaces
+            workspaces.forEach { ws ->
+                val scopeObj = ws.toScope()
+                val active = selectedScope?.id == ws.id
+                val wsWallets = wallets.filter { it.scope.id == ws.id }
+                val wsTotal = wsWallets.sumOf { it.balance }
+                val wsIcon = if (ws.id == "PERSONAL") Icons.Outlined.Person else Icons.Outlined.BusinessCenter
 
                 LiquidGlassSurface(
                     shape = RoundedCornerShape(18.dp),
@@ -654,16 +751,17 @@ private fun DashboardMenuSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .clickable { onSelectScope(scope) },
+                        .clickable { onSelectScope(scopeObj) },
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -675,7 +773,7 @@ private fun DashboardMenuSheet(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = icon,
+                                    imageVector = wsIcon,
                                     contentDescription = null,
                                     tint = if (active) Color.White else palette.textMain,
                                     modifier = Modifier.size(19.dp),
@@ -683,33 +781,64 @@ private fun DashboardMenuSheet(
                             }
                             Column {
                                 Text(
-                                    text = label,
+                                    text = ws.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.textMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "$count dompet · ${PeriodUtils.formatRupiah(total)}",
+                                    text = "${wsWallets.size} dompet · ${PeriodUtils.formatRupiah(wsTotal)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textMuted,
                                 )
                             }
                         }
 
-                        if (active) {
-                            Box(
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "Ubah nama ${ws.name}",
+                                tint = palette.textMuted,
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(AccentOcean),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                                    .clickable {
+                                        editingWorkspace = ws
+                                        workspaceNameInput = ws.name
+                                        showWorkspaceDialog = true
+                                    }
+                                    .padding(6.dp),
+                            )
+                            if (workspaces.size > 1) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = "Aktif",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp),
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Hapus ${ws.name}",
+                                    tint = palette.expense,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onDeleteWorkspace(ws.id) }
+                                        .padding(6.dp),
                                 )
+                            }
+                            if (active) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(AccentOcean),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = "Aktif",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -887,6 +1016,42 @@ private fun DashboardMenuSheet(
                 }
             }
         }
+    }
+
+    if (showWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showWorkspaceDialog = false },
+            title = {
+                Text(if (editingWorkspace == null) "Tambah Ruang Keuangan" else "Ubah Nama Ruang")
+            },
+            text = {
+                OutlinedTextField(
+                    value = workspaceNameInput,
+                    onValueChange = { workspaceNameInput = it },
+                    label = { Text("Nama ruang (misal: Bisnis, Keluarga, Tabungan)") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = workspaceNameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            val target = editingWorkspace
+                            if (target == null) {
+                                onAddWorkspace(trimmed)
+                            } else {
+                                onRenameWorkspace(target.id, trimmed)
+                            }
+                            showWorkspaceDialog = false
+                        }
+                    },
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceDialog = false }) { Text("Batal") }
+            },
+        )
     }
 }
 
@@ -1147,6 +1312,7 @@ private fun WalletType.shortLabel(): String = when (this) {
     WalletType.E_WALLET -> "E-Wallet"
     WalletType.SAVINGS -> "Tabungan"
     WalletType.BUSINESS_CAPITAL -> "Modal Bisnis"
+    else -> id
 }
 
 @Composable
@@ -1156,6 +1322,8 @@ private fun StackedBalanceCards(
     periodExpense: Long,
     wallets: List<WalletEntity>,
     scopeFilter: FinanceScope?,
+    workspaceNames: Map<String, String>,
+    walletTypeNames: Map<String, String>,
     scrollParallax: Float,
     onCardClick: () -> Unit,
     onAddCardClick: () -> Unit,
@@ -1163,12 +1331,12 @@ private fun StackedBalanceCards(
     val palette = LocalMyWalletPalette.current
     val scope = rememberCoroutineScope()
 
-    val deck = remember(wallets, heroAmount, scopeFilter) {
+    val deck = remember(wallets, heroAmount, scopeFilter, workspaceNames, walletTypeNames) {
         val summaryCard = DeckCardItem(
-            title = when (scopeFilter) {
-                FinanceScope.PERSONAL -> "Saldo Personal"
-                FinanceScope.RZ_GROUP -> "Saldo RZ Group"
-                null -> "Total Saldo"
+            title = if (scopeFilter == null) {
+                "Total Saldo"
+            } else {
+                "Saldo ${workspaceNames[scopeFilter.id] ?: scopeFilter.id}"
             },
             subtitle = "MyWallet",
             badge = "${wallets.size} dompet aktif",
@@ -1183,9 +1351,9 @@ private fun StackedBalanceCards(
             DeckCardItem(
                 title = "Saldo ${w.name}",
                 subtitle = w.name,
-                badge = w.type.shortLabel(),
+                badge = walletTypeNames[w.type.id] ?: w.type.shortLabel(),
                 amount = w.balance,
-                ownerLabel = if (w.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal",
+                ownerLabel = workspaceNames[w.scope.id] ?: w.scope.id,
                 gradient = grad,
                 contentColor = textCol,
                 isSummary = false,

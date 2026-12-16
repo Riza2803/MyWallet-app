@@ -7,12 +7,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -50,20 +55,24 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.riza.mywallet.data.local.entity.WalletEntity
 import com.riza.mywallet.data.model.FinanceScope
+import com.riza.mywallet.data.model.FinanceWorkspace
+import com.riza.mywallet.data.model.WalletCategoryType
 import com.riza.mywallet.data.model.WalletType
 import com.riza.mywallet.ui.MainUiState
 import com.riza.mywallet.ui.components.LiquidGlassSurface
 import com.riza.mywallet.ui.theme.LocalMyWalletPalette
 import com.riza.mywallet.ui.util.PeriodUtils
 
-private fun WalletType.displayLabel(): String = when (this) {
-    WalletType.CASH -> "Cash"
-    WalletType.BANK -> "Bank"
-    WalletType.E_WALLET -> "E-Wallet"
-    WalletType.SAVINGS -> "Tabungan"
-    WalletType.BUSINESS_CAPITAL -> "Modal Bisnis"
-}
+private enum class LabelKind { WORKSPACE, WALLET_TYPE }
 
+private data class LabelEditState(
+    val kind: LabelKind,
+    val id: String?, // null = add new
+    val initialName: String,
+    val canDelete: Boolean,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WalletsScreen(
     state: MainUiState,
@@ -76,11 +85,20 @@ fun WalletsScreen(
         colorHex: String,
     ) -> Unit,
     onRemoveWallet: (String) -> Unit,
+    onAddWorkspace: (String) -> Unit,
+    onRenameWorkspace: (id: String, newName: String) -> Unit,
+    onDeleteWorkspace: (id: String) -> Unit,
+    onAddWalletType: (String) -> Unit,
+    onRenameWalletType: (id: String, newName: String) -> Unit,
+    onDeleteWalletType: (id: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalMyWalletPalette.current
+    val workspaceNames = state.workspaces.associate { it.id to it.name }
+    val walletTypeNames = state.walletTypes.associate { it.id to it.name }
     var editorTarget by remember { mutableStateOf<WalletEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var labelEditor by remember { mutableStateOf<LabelEditState?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -116,7 +134,7 @@ fun WalletsScreen(
         }
 
         items(state.wallets, key = { it.id }) { wallet ->
-            val walletColor = parseHexOrNull(wallet.colorHex) ?: Color(0xFF7C3AED)
+            val walletColor = parseHexOrNull(wallet.colorHex) ?: Color(0xFF1E293B)
             LiquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -140,9 +158,10 @@ fun WalletsScreen(
                             fontWeight = FontWeight.Bold,
                             color = palette.textMain,
                         )
-                        val scopeText = if (wallet.scope == FinanceScope.RZ_GROUP) "RZ Group" else "Personal"
+                        val typeText = walletTypeNames[wallet.type.id] ?: wallet.type.id
+                        val scopeText = workspaceNames[wallet.scope.id] ?: wallet.scope.id
                         Text(
-                            text = "${wallet.type.displayLabel()} | $scopeText",
+                            text = "$typeText | $scopeText",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textMuted,
                         )
@@ -169,11 +188,163 @@ fun WalletsScreen(
                 }
             }
         }
+
+        // Manage Ruang Keuangan (Add / Rename / Delete)
+        item {
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "Ruang Keuangan",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textMain,
+                            )
+                            Text(
+                                text = "Ketuk chip untuk ubah nama atau hapus.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                labelEditor = LabelEditState(
+                                    kind = LabelKind.WORKSPACE,
+                                    id = null,
+                                    initialName = "",
+                                    canDelete = false,
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tambah")
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        state.workspaces.forEach { ws ->
+                            AssistChip(
+                                onClick = {
+                                    labelEditor = LabelEditState(
+                                        kind = LabelKind.WORKSPACE,
+                                        id = ws.id,
+                                        initialName = ws.name,
+                                        canDelete = state.workspaces.size > 1,
+                                    )
+                                },
+                                label = { Text(ws.name) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Edit ${ws.name}",
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Manage Tipe Wallet (Add / Rename / Delete)
+        item {
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "Tipe Wallet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textMain,
+                            )
+                            Text(
+                                text = "Ketuk chip untuk ubah nama atau hapus.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                labelEditor = LabelEditState(
+                                    kind = LabelKind.WALLET_TYPE,
+                                    id = null,
+                                    initialName = "",
+                                    canDelete = false,
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tambah")
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        state.walletTypes.forEach { wt ->
+                            AssistChip(
+                                onClick = {
+                                    labelEditor = LabelEditState(
+                                        kind = LabelKind.WALLET_TYPE,
+                                        id = wt.id,
+                                        initialName = wt.name,
+                                        canDelete = state.walletTypes.size > 1,
+                                    )
+                                },
+                                label = { Text(wt.name) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Edit ${wt.name}",
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showEditor) {
         WalletEditorDialog(
             existing = editorTarget,
+            workspaces = state.workspaces,
+            walletTypes = state.walletTypes,
+            onQuickAddWorkspace = {
+                labelEditor = LabelEditState(LabelKind.WORKSPACE, null, "", false)
+            },
+            onQuickAddWalletType = {
+                labelEditor = LabelEditState(LabelKind.WALLET_TYPE, null, "", false)
+            },
             onDismiss = { showEditor = false },
             onSave = { name, type, scope, balance, colorHex ->
                 onSaveWallet(editorTarget, name, type, scope, balance, colorHex)
@@ -181,6 +352,88 @@ fun WalletsScreen(
             },
         )
     }
+
+    labelEditor?.let { target ->
+        LabelCrudDialog(
+            state = target,
+            onDismiss = { labelEditor = null },
+            onSave = { newName ->
+                if (target.id == null) {
+                    if (target.kind == LabelKind.WORKSPACE) onAddWorkspace(newName)
+                    else onAddWalletType(newName)
+                } else {
+                    if (target.kind == LabelKind.WORKSPACE) onRenameWorkspace(target.id, newName)
+                    else onRenameWalletType(target.id, newName)
+                }
+                labelEditor = null
+            },
+            onDelete = {
+                if (target.id != null) {
+                    if (target.kind == LabelKind.WORKSPACE) onDeleteWorkspace(target.id)
+                    else onDeleteWalletType(target.id)
+                }
+                labelEditor = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun LabelCrudDialog(
+    state: LabelEditState,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = LocalMyWalletPalette.current
+    var text by remember(state) { mutableStateOf(state.initialName) }
+    val title = when {
+        state.kind == LabelKind.WORKSPACE && state.id == null -> "Tambah Ruang Keuangan"
+        state.kind == LabelKind.WORKSPACE -> "Ubah Ruang Keuangan"
+        state.id == null -> "Tambah Tipe Wallet"
+        else -> "Ubah Tipe Wallet"
+    }
+    val hint = if (state.kind == LabelKind.WORKSPACE) {
+        "Nama ruang (misal: Bisnis, Keluarga, Tabungan)"
+    } else {
+        "Nama tipe (misal: Investasi, Kripto, Rekening Giro)"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(hint) },
+                    singleLine = true,
+                )
+                if (state.canDelete) {
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = palette.expense),
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Hapus")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = text.trim()
+                    if (trimmed.isNotEmpty()) onSave(trimmed)
+                },
+            ) { Text("Simpan") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        },
+    )
 }
 
 private val WALLET_COLOR_PRESETS = listOf(
@@ -204,13 +457,25 @@ private fun parseHexOrNull(hex: String): Color? = runCatching {
 @Composable
 private fun WalletEditorDialog(
     existing: WalletEntity?,
+    workspaces: List<FinanceWorkspace>,
+    walletTypes: List<WalletCategoryType>,
+    onQuickAddWorkspace: () -> Unit,
+    onQuickAddWalletType: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (name: String, type: WalletType, scope: FinanceScope, balance: Long, colorHex: String) -> Unit,
 ) {
     val palette = LocalMyWalletPalette.current
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
-    var type by remember(existing) { mutableStateOf(existing?.type ?: WalletType.BANK) }
-    var scope by remember(existing) { mutableStateOf(existing?.scope ?: FinanceScope.PERSONAL) }
+    var type by remember(existing, walletTypes) {
+        mutableStateOf(
+            existing?.type ?: walletTypes.firstOrNull()?.toWalletType() ?: WalletType.BANK,
+        )
+    }
+    var scope by remember(existing, workspaces) {
+        mutableStateOf(
+            existing?.scope ?: workspaces.firstOrNull()?.toScope() ?: FinanceScope.PERSONAL,
+        )
+    }
     var balanceText by remember(existing) { mutableStateOf(existing?.balance?.toString() ?: "0") }
     var colorHex by remember(existing) {
         mutableStateOf(existing?.colorHex ?: WALLET_COLOR_PRESETS.first())
@@ -241,29 +506,36 @@ private fun WalletEditorDialog(
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WalletType.entries.forEach { t ->
+                    walletTypes.forEach { wt ->
                         FilterChip(
-                            selected = type == t,
-                            onClick = {
-                                type = t
-                                if (t == WalletType.BUSINESS_CAPITAL) scope = FinanceScope.RZ_GROUP
-                            },
-                            label = { Text(t.displayLabel()) },
+                            selected = type.id == wt.id,
+                            onClick = { type = wt.toWalletType() },
+                            label = { Text(wt.name) },
                         )
                     }
-                }
-                Text("Scope", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = scope == FinanceScope.PERSONAL,
-                        onClick = { if (type != WalletType.BUSINESS_CAPITAL) scope = FinanceScope.PERSONAL },
-                        label = { Text("Personal") },
+                    AssistChip(
+                        onClick = onQuickAddWalletType,
+                        label = { Text("+ Tipe") },
                     )
-                    FilterChip(
-                        selected = scope == FinanceScope.RZ_GROUP,
-                        onClick = { scope = FinanceScope.RZ_GROUP },
-                        label = { Text("RZ Group") },
+                }
+                Text("Ruang Keuangan", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    workspaces.forEach { ws ->
+                        FilterChip(
+                            selected = scope.id == ws.id,
+                            onClick = { scope = ws.toScope() },
+                            label = { Text(ws.name) },
+                        )
+                    }
+                    AssistChip(
+                        onClick = onQuickAddWorkspace,
+                        label = { Text("+ Ruang") },
                     )
                 }
                 Text("Warna Kartu", style = MaterialTheme.typography.labelMedium)
@@ -273,7 +545,7 @@ private fun WalletEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     WALLET_COLOR_PRESETS.forEach { preset ->
-                        val c = parseHexOrNull(preset) ?: Color(0xFF7C3AED)
+                        val c = parseHexOrNull(preset) ?: Color(0xFF1E293B)
                         val selected = colorHex.equals(preset, ignoreCase = true)
                         Box(
                             modifier = Modifier
@@ -305,14 +577,14 @@ private fun WalletEditorDialog(
                         val filtered = input.filter { it == '#' || it.isLetterOrDigit() }.take(9)
                         colorHex = filtered
                     },
-                    label = { Text("Kode Warna Custom (opsional, misal: #7C3AED)") },
+                    label = { Text("Kode Warna Custom (opsional, misal: #1E293B)") },
                     singleLine = true,
                     leadingIcon = {
                         Box(
                             modifier = Modifier
                                 .size(20.dp)
                                 .clip(CircleShape)
-                                .background(parseHexOrNull(colorHex) ?: Color(0xFF7C3AED))
+                                .background(parseHexOrNull(colorHex) ?: Color(0xFF1E293B))
                                 .border(1.dp, palette.border, CircleShape),
                         )
                     },

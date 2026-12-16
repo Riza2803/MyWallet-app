@@ -38,12 +38,11 @@ class WalletRepository(private val db: MyWalletDatabase) {
     ): WalletEntity {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "Nama wallet tidak boleh kosong" }
-        val resolvedScope = if (type == WalletType.BUSINESS_CAPITAL) FinanceScope.RZ_GROUP else scope
         val wallet = WalletEntity(
             id = "wal_${UUID.randomUUID()}",
             name = trimmed,
             type = type,
-            scope = resolvedScope,
+            scope = scope,
             balance = initialBalance,
             colorHex = colorHex,
             iconKey = iconKey,
@@ -56,12 +55,16 @@ class WalletRepository(private val db: MyWalletDatabase) {
     suspend fun updateWallet(wallet: WalletEntity) {
         val trimmed = wallet.name.trim()
         require(trimmed.isNotEmpty()) { "Nama wallet tidak boleh kosong" }
-        val resolvedScope = if (wallet.type == WalletType.BUSINESS_CAPITAL) {
-            FinanceScope.RZ_GROUP
-        } else {
-            wallet.scope
-        }
-        walletDao.update(wallet.copy(name = trimmed, scope = resolvedScope))
+        walletDao.update(wallet.copy(name = trimmed))
+    }
+
+    suspend fun reassignScope(oldScope: FinanceScope, newScope: FinanceScope) {
+        walletDao.reassignScope(oldScope, newScope)
+        transactionDao.reassignScope(oldScope, newScope)
+    }
+
+    suspend fun reassignWalletType(oldType: WalletType, newType: WalletType) {
+        walletDao.reassignType(oldType, newType)
     }
 
     suspend fun createCategory(
